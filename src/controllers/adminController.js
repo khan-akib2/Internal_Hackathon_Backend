@@ -72,6 +72,19 @@ export const lockScoring = async (req, res) => {
   }
 };
 
+export const toggleLeaderboardPublish = async (req, res) => {
+  try {
+    let settings = await Settings.findOne();
+    if (!settings) settings = new Settings();
+    settings.leaderboardPublished = !settings.leaderboardPublished;
+    settings.updatedAt = new Date();
+    await settings.save();
+    res.json({ published: settings.leaderboardPublished });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 export const getSettings = async (req, res) => {
   try {
     let settings = await Settings.findOne();
@@ -84,16 +97,15 @@ export const getSettings = async (req, res) => {
 
 export const getAnalytics = async (req, res) => {
   try {
-    const [teams, judges, scores] = await Promise.all([
-      Team.countDocuments(),
-      Judge.countDocuments(),
-      Score.countDocuments({ isDraft: false })
+    const [teamIds, judges] = await Promise.all([
+      Team.distinct('_id'),
+      Judge.countDocuments()
     ]);
-    const allScores = await Score.find({ isDraft: false });
+    const allScores = await Score.find({ isDraft: false, teamId: { $in: teamIds } });
     const avgScore = allScores.length
       ? (allScores.reduce((a, b) => a + b.totalScore, 0) / allScores.length).toFixed(1)
       : 0;
-    res.json({ teams, judges, scores, avgScore });
+    res.json({ teams: teamIds.length, judges, scores: allScores.length, avgScore });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

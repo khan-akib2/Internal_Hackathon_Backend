@@ -2,7 +2,8 @@ import mongoose from 'mongoose';
 
 const settingsSchema = new mongoose.Schema({
   scoringLocked: { type: Boolean, default: false },
-  hackathonName: { type: String, default: 'Hackathon 2024' },
+  leaderboardPublished: { type: Boolean, default: false },
+  hackathonName: { type: String, default: 'NIT-CoDeX2.0 Hackathon 2026' },
   updatedAt: { type: Date, default: Date.now }
 });
 

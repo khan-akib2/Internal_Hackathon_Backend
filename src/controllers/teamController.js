@@ -1,5 +1,6 @@
 import multer from 'multer';
 import Team from '../models/Team.js';
+import Score from '../models/Score.js';
 import { runUpload } from '../middleware/upload.js';
 
 export const registerTeam = async (req, res) => {
@@ -98,7 +99,10 @@ export const updateTeam = async (req, res) => {
 
 export const deleteTeam = async (req, res) => {
   try {
-    await Team.findByIdAndDelete(req.params.id);
+    await Promise.all([
+      Team.findByIdAndDelete(req.params.id),
+      Score.deleteMany({ teamId: req.params.id })
+    ]);
     res.json({ message: 'Team deleted' });
   } catch (err) {
     res.status(500).json({ message: err.message });

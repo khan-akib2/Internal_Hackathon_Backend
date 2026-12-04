@@ -50,7 +50,7 @@ export const getScores = async (req, res) => {
     const scores = await Score.find({ isDraft: false })
       .populate('teamId', 'teamName projectTitle teamId')
       .populate('judgeId', 'name email');
-    res.json(scores);
+    res.json(scores.filter(s => s.teamId));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -58,10 +58,14 @@ export const getScores = async (req, res) => {
 
 export const getLeaderboard = async (req, res) => {
   try {
+    const settings = await Settings.findOne();
+    if (!settings?.leaderboardPublished) {
+      return res.json({ published: false, rankings: [], specialAwards: {} });
+    }
     const scores = await Score.find({ isDraft: false })
       .populate('teamId', 'teamName projectTitle teamId institute');
     const { rankings, specialAwards } = calculateWinners(scores);
-    res.json({ rankings, specialAwards });
+    res.json({ published: true, rankings, specialAwards });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -71,7 +75,7 @@ export const getJudgeScores = async (req, res) => {
   try {
     const scores = await Score.find({ judgeId: req.user._id })
       .populate('teamId', 'teamName projectTitle teamId');
-    res.json(scores);
+    res.json(scores.filter(s => s.teamId));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
