@@ -12,6 +12,7 @@ const teamSchema = new mongoose.Schema({
   techStack: { type: String, required: true },
   prdUrl: { type: String, default: '' },
   trdUrl: { type: String, default: '' },
+  pdfUrl: { type: String, default: '' },
   createdAt: { type: Date, default: Date.now }
 });
 

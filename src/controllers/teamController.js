@@ -24,12 +24,13 @@ export const registerTeam = async (req, res) => {
 
     const prdUrl = req.files?.prd?.[0] ? `/uploads/${req.files.prd[0].filename}` : '';
     const trdUrl = req.files?.trd?.[0] ? `/uploads/${req.files.trd[0].filename}` : '';
+    const pdfUrl = req.files?.pdf?.[0] ? `/uploads/${req.files.pdf[0].filename}` : '';
 
     const membersArr = typeof members === 'string' ? members.split(',').map(m => m.trim()).filter(Boolean) : members || [];
 
     const team = await Team.create({
       teamName, leaderName, email, members: membersArr,
-      institute, projectTitle, problemStatement, techStack, prdUrl, trdUrl
+      institute, projectTitle, problemStatement, techStack, prdUrl, trdUrl, pdfUrl
     });
 
     res.status(201).json({
@@ -63,7 +64,7 @@ export const getTeam = async (req, res) => {
 
 export const updateTeam = async (req, res) => {
   try {
-    const { teamName, leaderName, email, members, institute, projectTitle, problemStatement, techStack, prdUrl, trdUrl } = req.body;
+    const { teamName, leaderName, email, members, institute, projectTitle, problemStatement, techStack, prdUrl, trdUrl, pdfUrl } = req.body;
 
     const team = await Team.findById(req.params.id);
     if (!team) return res.status(404).json({ message: 'Team not found' });
@@ -86,6 +87,7 @@ export const updateTeam = async (req, res) => {
     if (techStack !== undefined) team.techStack = techStack;
     if (prdUrl !== undefined) team.prdUrl = prdUrl;
     if (trdUrl !== undefined) team.trdUrl = trdUrl;
+    if (pdfUrl !== undefined) team.pdfUrl = pdfUrl;
     if (members !== undefined) {
       team.members = typeof members === 'string' ? members.split(',').map(m => m.trim()).filter(Boolean) : members;
     }

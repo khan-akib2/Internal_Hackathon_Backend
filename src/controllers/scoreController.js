@@ -1,3 +1,4 @@
+import jwt from 'jsonwebtoken';
 import Score from '../models/Score.js';
 import Team from '../models/Team.js';
 import { calculateWinners } from '../utils/winnerCalc.js';
@@ -56,16 +57,31 @@ export const getScores = async (req, res) => {
   }
 };
 
+function isPrivilegedViewer(req) {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith('Bearer ')) return false;
+  try {
+    const decoded = jwt.verify(auth.split(' ')[1], process.env.JWT_SECRET);
+    return decoded.role === 'admin' || decoded.role === 'judge';
+  } catch {
+    return false;
+  }
+}
+
 export const getLeaderboard = async (req, res) => {
   try {
     const settings = await Settings.findOne();
-    if (!settings?.leaderboardPublished) {
-      return res.json({ published: false, rankings: [], specialAwards: {} });
+    const published = Boolean(settings?.leaderboardPublished);
+    const privileged = isPrivilegedViewer(req);
+
+    if (!published && !privileged) {
+      return res.json({ published: false, preview: false, rankings: [], specialAwards: {} });
     }
+
     const scores = await Score.find({ isDraft: false })
       .populate('teamId', 'teamName projectTitle teamId institute');
     const { rankings, specialAwards } = calculateWinners(scores);
-    res.json({ published: true, rankings, specialAwards });
+    res.json({ published, preview: !published && privileged, rankings, specialAwards });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

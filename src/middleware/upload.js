@@ -18,8 +18,13 @@ const storage = multer.diskStorage({
 });
 
 const fileFilter = (req, file, cb) => {
-  const allowed = ['.pdf', '.doc', '.docx'];
   const ext = path.extname(file.originalname).toLowerCase();
+  if (file.fieldname === 'pdf') {
+    if (ext === '.pdf') cb(null, true);
+    else cb(new Error('Only PDF files allowed for Additional PDF'), false);
+    return;
+  }
+  const allowed = ['.pdf', '.doc', '.docx'];
   if (allowed.includes(ext)) cb(null, true);
   else cb(new Error('Only PDF and Word documents allowed'), false);
 };
@@ -27,7 +32,11 @@ const fileFilter = (req, file, cb) => {
 export const upload = multer({ storage, fileFilter, limits: { fileSize: 10 * 1024 * 1024 } });
 
 export const runUpload = (req, res) => new Promise((resolve, reject) => {
-  upload.fields([{ name: 'prd', maxCount: 1 }, { name: 'trd', maxCount: 1 }])(req, res, (err) => {
+  upload.fields([
+    { name: 'prd', maxCount: 1 },
+    { name: 'trd', maxCount: 1 },
+    { name: 'pdf', maxCount: 1 }
+  ])(req, res, (err) => {
     if (err) reject(err);
     else resolve();
   });
