@@ -85,6 +85,19 @@ export const toggleLeaderboardPublish = async (req, res) => {
   }
 };
 
+export const toggleRegistration = async (req, res) => {
+  try {
+    let settings = await Settings.findOne();
+    if (!settings) settings = new Settings();
+    settings.registrationOpen = !settings.registrationOpen;
+    settings.updatedAt = new Date();
+    await settings.save();
+    res.json({ registrationOpen: settings.registrationOpen });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 export const getSettings = async (req, res) => {
   try {
     let settings = await Settings.findOne();

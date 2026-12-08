@@ -1,9 +1,28 @@
 import multer from 'multer';
 import Team from '../models/Team.js';
 import Score from '../models/Score.js';
+import Settings from '../models/Settings.js';
 import { runUpload } from '../middleware/upload.js';
 
+export const getRegistrationStatus = async (req, res) => {
+  try {
+    const settings = await Settings.findOne();
+    res.json({ registrationOpen: settings ? settings.registrationOpen !== false : true });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 export const registerTeam = async (req, res) => {
+  try {
+    const settings = await Settings.findOne();
+    if (settings && settings.registrationOpen === false) {
+      return res.status(403).json({ message: 'Registration is currently closed' });
+    }
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+
   try {
     await runUpload(req, res);
   } catch (err) {
