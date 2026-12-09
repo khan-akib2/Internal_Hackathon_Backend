@@ -26,7 +26,7 @@ export const registerTeam = async (req, res) => {
   try {
     await runUpload(req, res);
   } catch (err) {
-    if (err instanceof multer.MulterError || err.message?.includes('Only PDF')) {
+    if (err instanceof multer.MulterError || err.message?.includes('Only PDF') || err.message?.includes('40 MB')) {
       return res.status(400).json({ message: err.message });
     }
     return res.status(500).json({ message: 'File upload failed' });

@@ -29,7 +29,9 @@ const fileFilter = (req, file, cb) => {
   else cb(new Error('Only PDF and Word documents allowed'), false);
 };
 
-export const upload = multer({ storage, fileFilter, limits: { fileSize: 40 * 1024 * 1024 } });
+export const MAX_TOTAL_UPLOAD_BYTES = 40 * 1024 * 1024;
+
+export const upload = multer({ storage, fileFilter, limits: { fileSize: MAX_TOTAL_UPLOAD_BYTES } });
 
 export const runUpload = (req, res) => new Promise((resolve, reject) => {
   upload.fields([
@@ -37,7 +39,15 @@ export const runUpload = (req, res) => new Promise((resolve, reject) => {
     { name: 'trd', maxCount: 1 },
     { name: 'pdf', maxCount: 1 }
   ])(req, res, (err) => {
-    if (err) reject(err);
-    else resolve();
+    if (err) return reject(err);
+    const allFiles = Object.values(req.files || {}).flat();
+    const totalSize = allFiles.reduce((sum, f) => sum + (f.size || 0), 0);
+    if (totalSize > MAX_TOTAL_UPLOAD_BYTES) {
+      for (const f of allFiles) {
+        if (f.path) fs.unlink(f.path, () => {});
+      }
+      return reject(new Error('Total combined size of all documents must not exceed 40 MB'));
+    }
+    resolve();
   });
 });
