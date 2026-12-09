@@ -86,6 +86,17 @@ export const getTeam = async (req, res) => {
 };
 
 export const updateTeam = async (req, res) => {
+  if (req.is('multipart/form-data')) {
+    try {
+      await runUpload(req, res);
+    } catch (err) {
+      if (err instanceof multer.MulterError || err.message?.includes('Only PDF') || err.message?.includes('40 MB')) {
+        return res.status(400).json({ message: err.message });
+      }
+      return res.status(500).json({ message: 'File upload failed' });
+    }
+  }
+
   try {
     const { teamName, leaderName, email, members, institute, projectTitle, problemStatement, techStack, prdUrl, trdUrl, pdfUrl } = req.body;
 
@@ -108,9 +119,12 @@ export const updateTeam = async (req, res) => {
     if (projectTitle !== undefined) team.projectTitle = projectTitle;
     if (problemStatement !== undefined) team.problemStatement = problemStatement;
     if (techStack !== undefined) team.techStack = techStack;
-    if (prdUrl !== undefined) team.prdUrl = prdUrl;
-    if (trdUrl !== undefined) team.trdUrl = trdUrl;
-    if (pdfUrl !== undefined) team.pdfUrl = pdfUrl;
+    if (req.files?.prd?.[0]) team.prdUrl = `/uploads/${req.files.prd[0].filename}`;
+    else if (prdUrl !== undefined) team.prdUrl = prdUrl;
+    if (req.files?.trd?.[0]) team.trdUrl = `/uploads/${req.files.trd[0].filename}`;
+    else if (trdUrl !== undefined) team.trdUrl = trdUrl;
+    if (req.files?.pdf?.[0]) team.pdfUrl = `/uploads/${req.files.pdf[0].filename}`;
+    else if (pdfUrl !== undefined) team.pdfUrl = pdfUrl;
     if (members !== undefined) {
       team.members = typeof members === 'string' ? members.split(',').map(m => m.trim()).filter(Boolean) : members;
     }
