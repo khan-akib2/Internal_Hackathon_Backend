@@ -33,6 +33,10 @@ export const registerTeam = async (req, res) => {
   }
 
   try {
+    if (!req.files?.prd?.[0] || !req.files?.trd?.[0] || !req.files?.pdf?.[0]) {
+      return res.status(400).json({ message: 'Please upload all required documents (PRD, TRD, and Project PDF)' });
+    }
+
     const { teamName, leaderName, email, members, institute, projectTitle, problemStatement, techStack } = req.body;
 
     const existing = await Team.findOne({ $or: [{ email }, { teamName }] });

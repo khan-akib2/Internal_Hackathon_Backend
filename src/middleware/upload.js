@@ -29,7 +29,7 @@ const fileFilter = (req, file, cb) => {
   else cb(new Error('Only PDF and Word documents allowed'), false);
 };
 
-export const upload = multer({ storage, fileFilter, limits: { fileSize: 10 * 1024 * 1024 } });
+export const upload = multer({ storage, fileFilter, limits: { fileSize: 40 * 1024 * 1024 } });
 
 export const runUpload = (req, res) => new Promise((resolve, reject) => {
   upload.fields([
