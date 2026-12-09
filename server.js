@@ -19,7 +19,7 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 
-app.set('trust proxy', 1);
+app.set('trust proxy', 'loopback');
 
 connectDB();
 
@@ -30,7 +30,8 @@ app.use(helmet({
 const allowedOrigins = [
   'http://localhost:3000',
   'http://hackathon.nexcorealliance.com',
-  'https://hackathon.nexcorealliance.com'
+  'https://hackathon.nexcorealliance.com',
+  'https://nexhack.nexcoreinstitute.org'
 ];
 app.use(cors({
   origin: (origin, cb) => cb(null, !origin || allowedOrigins.includes(origin)),
@@ -70,4 +71,8 @@ app.get('/api/health', (req, res) => res.json({ status: 'OK', timestamp: new Dat
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT} [${process.env.NODE_ENV || 'development'}]`));
+const HOST = process.env.HOST || '127.0.0.1';
+
+app.listen(PORT, HOST, () =>
+  console.log(`Server running on port ${PORT} [${process.env.NODE_ENV || 'development'}]`)
+);
