@@ -1,7 +1,8 @@
 import express from 'express';
 import {
   createJudge, getJudges, deleteJudge, toggleJudge,
-  getResults, lockScoring, toggleLeaderboardPublish, toggleRegistration, getSettings, getAnalytics, setupAdmin
+  getResults, lockScoring, toggleLeaderboardPublish, toggleRegistration,
+  getSettings, updateScoringCriteria, updateAwardCategories, getAnalytics, setupAdmin
 } from '../controllers/adminController.js';
 import { protect, adminOnly } from '../middleware/auth.js';
 
@@ -9,6 +10,8 @@ const router = express.Router();
 
 router.post('/setup', setupAdmin);
 router.get('/settings', protect, adminOnly, getSettings);
+router.put('/settings/scoring', protect, adminOnly, updateScoringCriteria);
+router.put('/settings/awards', protect, adminOnly, updateAwardCategories);
 router.get('/analytics', protect, adminOnly, getAnalytics);
 router.get('/results', protect, adminOnly, getResults);
 router.post('/lock-scoring', protect, adminOnly, lockScoring);

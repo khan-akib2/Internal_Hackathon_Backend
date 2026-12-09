@@ -3,13 +3,31 @@ import Score from '../models/Score.js';
 import Team from '../models/Team.js';
 import { calculateWinners } from '../utils/winnerCalc.js';
 import Settings from '../models/Settings.js';
+import {
+  getActiveCriteria,
+  getActiveAwards,
+  getMaxScore,
+  getCriterionValue,
+  LEGACY_CRITERIA_KEYS
+} from '../config/defaults.js';
+
+export const getScoringConfig = async (req, res) => {
+  try {
+    const settings = await Settings.findOne();
+    const criteria = getActiveCriteria(settings);
+    const awards = getActiveAwards(settings);
+    res.json({ criteria, maxScore: getMaxScore(criteria), awards });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
 
 export const submitScore = async (req, res) => {
   try {
     const settings = await Settings.findOne();
     if (settings?.scoringLocked) return res.status(403).json({ message: 'Scoring is locked' });
 
-    const { teamId, problemSolving, technicalImplementation, innovation, uiux, presentation, scalability, documentation, notes, isDraft } = req.body;
+    const { teamId, criteriaScores: incomingMap, notes, isDraft } = req.body;
 
     const team = await Team.findById(teamId);
     if (!team) return res.status(404).json({ message: 'Team not found' });
@@ -17,20 +35,33 @@ export const submitScore = async (req, res) => {
     const existing = await Score.findOne({ teamId, judgeId: req.user._id, isDraft: false });
     if (existing && !isDraft) return res.status(400).json({ message: 'Score already submitted for this team' });
 
+    const criteria = getActiveCriteria(settings);
+    const criteriaScores = {};
+    const legacyFields = {};
+    let totalScore = 0;
+
+    for (const c of criteria) {
+      const raw = incomingMap?.[c.key] ?? req.body?.[c.key] ?? 0;
+      const val = Number(raw);
+      if (!Number.isFinite(val) || val < 0 || val > c.max) {
+        return res.status(400).json({ message: `Score for ${c.label} must be between 0 and ${c.max}` });
+      }
+      criteriaScores[c.key] = val;
+      if (LEGACY_CRITERIA_KEYS.has(c.key)) legacyFields[c.key] = val;
+      totalScore += val;
+    }
+
     let score;
     const draft = await Score.findOne({ teamId, judgeId: req.user._id, isDraft: true });
 
     const scoreData = {
-      teamId, judgeId: req.user._id,
-      problemSolving: Number(problemSolving),
-      technicalImplementation: Number(technicalImplementation),
-      innovation: Number(innovation),
-      uiux: Number(uiux),
-      presentation: Number(presentation),
-      scalability: Number(scalability),
-      documentation: Number(documentation),
+      teamId,
+      judgeId: req.user._id,
+      ...legacyFields,
+      criteriaScores,
+      totalScore,
       notes: notes || '',
-      isDraft: isDraft || false
+      isDraft: Boolean(isDraft)
     };
 
     if (draft) {
@@ -75,13 +106,17 @@ export const getLeaderboard = async (req, res) => {
     const privileged = isPrivilegedViewer(req);
 
     if (!published && !privileged) {
-      return res.json({ published: false, preview: false, rankings: [], specialAwards: {} });
+      return res.json({ published: false, preview: false, rankings: [], specialAwards: {}, awards: [], maxScore: 100 });
     }
 
-    const scores = await Score.find({ isDraft: false })
-      .populate('teamId', 'teamName projectTitle teamId institute');
-    const { rankings, specialAwards } = calculateWinners(scores);
-    res.json({ published, preview: !published && privileged, rankings, specialAwards });
+    const [scores, teams] = await Promise.all([
+      Score.find({ isDraft: false }).populate('teamId', 'teamName projectTitle teamId institute'),
+      Team.find().select('teamName projectTitle teamId institute')
+    ]);
+    const teamsMap = new Map(teams.map((t) => [t._id.toString(), t]));
+    const criteria = getActiveCriteria(settings);
+    const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap);
+    res.json({ published, preview: !published && privileged, rankings, specialAwards, awards, maxScore: getMaxScore(criteria) });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -99,8 +134,15 @@ export const getJudgeScores = async (req, res) => {
 
 export const getDraftScore = async (req, res) => {
   try {
-    const draft = await Score.findOne({ teamId: req.params.teamId, judgeId: req.user._id, isDraft: true });
-    res.json(draft || null);
+    const [draft, settings] = await Promise.all([
+      Score.findOne({ teamId: req.params.teamId, judgeId: req.user._id, isDraft: true }),
+      Settings.findOne()
+    ]);
+    if (!draft) return res.json(null);
+    const criteria = getActiveCriteria(settings);
+    const criteriaScores = {};
+    for (const c of criteria) criteriaScores[c.key] = getCriterionValue(draft, c.key);
+    res.json({ ...draft.toObject(), criteriaScores });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

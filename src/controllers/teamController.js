@@ -133,3 +133,19 @@ export const deleteTeam = async (req, res) => {
     res.status(500).json({ message: err.message });
   }
 };
+
+export const bulkDeleteTeams = async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ message: 'No teams selected' });
+    }
+    const [teamRes] = await Promise.all([
+      Team.deleteMany({ _id: { $in: ids } }),
+      Score.deleteMany({ teamId: { $in: ids } })
+    ]);
+    res.json({ message: `${teamRes.deletedCount} team(s) deleted`, deletedCount: teamRes.deletedCount });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
