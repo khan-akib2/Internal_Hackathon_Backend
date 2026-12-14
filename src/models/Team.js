@@ -13,6 +13,8 @@ const teamSchema = new mongoose.Schema({
   prdUrl: { type: String, default: '' },
   trdUrl: { type: String, default: '' },
   pdfUrl: { type: String, default: '' },
+  group: { type: String, default: '', trim: true },
+  rounds: { type: [Number], default: () => [1] },
   createdAt: { type: Date, default: Date.now }
 });
 

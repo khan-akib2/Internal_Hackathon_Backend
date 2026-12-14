@@ -55,6 +55,10 @@ export const calculateWinners = (scores, settings = null, teamsMap = null) => {
 
   rankings.sort((a, b) => {
     if (b.avgTotal !== a.avgTotal) return b.avgTotal - a.avgTotal;
+    for (const c of criteria) {
+      const diff = (b.avgByCriterion[c.key] || 0) - (a.avgByCriterion[c.key] || 0);
+      if (diff !== 0) return diff;
+    }
     if (b.avgInnovation !== a.avgInnovation) return b.avgInnovation - a.avgInnovation;
     if (b.avgTechnical !== a.avgTechnical) return b.avgTechnical - a.avgTechnical;
     return b.avgProblemSolving - a.avgProblemSolving;

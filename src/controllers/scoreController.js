@@ -6,17 +6,26 @@ import Settings from '../models/Settings.js';
 import {
   getActiveCriteria,
   getActiveAwards,
+  getActiveRounds,
+  getCurrentRound,
   getMaxScore,
   getCriterionValue,
   LEGACY_CRITERIA_KEYS
 } from '../config/defaults.js';
+
+export const roundQuery = (roundNum) =>
+  roundNum === 1
+    ? { $or: [{ round: 1 }, { round: { $exists: false } }] }
+    : { round: roundNum };
 
 export const getScoringConfig = async (req, res) => {
   try {
     const settings = await Settings.findOne();
     const criteria = getActiveCriteria(settings);
     const awards = getActiveAwards(settings);
-    res.json({ criteria, maxScore: getMaxScore(criteria), awards });
+    const rounds = getActiveRounds(settings);
+    const currentRound = getCurrentRound(settings);
+    res.json({ criteria, maxScore: getMaxScore(criteria), awards, rounds, currentRound });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -27,13 +36,34 @@ export const submitScore = async (req, res) => {
     const settings = await Settings.findOne();
     if (settings?.scoringLocked) return res.status(403).json({ message: 'Scoring is locked' });
 
+    if (req.userRole === 'judge') {
+      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
+      if (!assigned.includes(req.params.teamId)) {
+        return res.status(403).json({ message: 'This team is not assigned to you' });
+      }
+    }
+
+    const activeRound = getCurrentRound(settings);
     const { teamId, criteriaScores: incomingMap, notes, isDraft } = req.body;
 
     const team = await Team.findById(teamId);
     if (!team) return res.status(404).json({ message: 'Team not found' });
 
-    const existing = await Score.findOne({ teamId, judgeId: req.user._id, isDraft: false });
-    if (existing && !isDraft) return res.status(400).json({ message: 'Score already submitted for this team' });
+    if (req.userRole === 'judge') {
+      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
+      if (!assigned.includes(team._id.toString())) {
+        return res.status(403).json({ message: 'This team is not assigned to you' });
+      }
+    }
+
+    const teamRounds = Array.isArray(team.rounds) && team.rounds.length > 0 ? team.rounds : [1];
+    if (!teamRounds.includes(activeRound)) {
+      return res.status(403).json({ message: `Team is not in Round ${activeRound}` });
+    }
+
+    const rFilter = roundQuery(activeRound);
+    const existing = await Score.findOne({ teamId, judgeId: req.user._id, isDraft: false, ...rFilter });
+    if (existing && !isDraft) return res.status(400).json({ message: `Score already submitted for this team in Round ${activeRound}` });
 
     const criteria = getActiveCriteria(settings);
     const criteriaScores = {};
@@ -52,11 +82,12 @@ export const submitScore = async (req, res) => {
     }
 
     let score;
-    const draft = await Score.findOne({ teamId, judgeId: req.user._id, isDraft: true });
+    const draft = await Score.findOne({ teamId, judgeId: req.user._id, isDraft: true, ...rFilter });
 
     const scoreData = {
       teamId,
       judgeId: req.user._id,
+      round: activeRound,
       ...legacyFields,
       criteriaScores,
       totalScore,
@@ -104,19 +135,48 @@ export const getLeaderboard = async (req, res) => {
     const settings = await Settings.findOne();
     const published = Boolean(settings?.leaderboardPublished);
     const privileged = isPrivilegedViewer(req);
+    const rounds = getActiveRounds(settings);
+    const currentRound = getCurrentRound(settings);
+    const requestedRound = Number(req.query.round);
+    const selectedRound = rounds.some((r) => r.roundNumber === requestedRound) ? requestedRound : currentRound;
+    const roundConfig = rounds.find((r) => r.roundNumber === selectedRound) || rounds[0];
 
     if (!published && !privileged) {
-      return res.json({ published: false, preview: false, rankings: [], specialAwards: {}, awards: [], maxScore: 100 });
+      return res.json({
+        published: false,
+        preview: false,
+        rankings: [],
+        specialAwards: {},
+        awards: [],
+        maxScore: getMaxScore(getActiveCriteria(settings)),
+        rounds,
+        currentRound,
+        selectedRound,
+        roundConfig
+      });
     }
 
     const [scores, teams] = await Promise.all([
-      Score.find({ isDraft: false }).populate('teamId', 'teamName projectTitle teamId institute'),
-      Team.find().select('teamName projectTitle teamId institute')
+      Score.find({ isDraft: false, ...roundQuery(selectedRound) })
+        .populate('teamId', 'teamName projectTitle teamId institute group rounds'),
+      Team.find().select('teamName projectTitle teamId institute group rounds')
     ]);
     const teamsMap = new Map(teams.map((t) => [t._id.toString(), t]));
     const criteria = getActiveCriteria(settings);
     const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap);
-    res.json({ published, preview: !published && privileged, rankings, specialAwards, awards, maxScore: getMaxScore(criteria) });
+    res.json({
+      published,
+      preview: !published && privileged,
+      rankings,
+      specialAwards,
+      awards,
+      criteria,
+      maxScore: getMaxScore(criteria),
+      rounds,
+      currentRound,
+      selectedRound,
+      roundConfig
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -124,8 +184,10 @@ export const getLeaderboard = async (req, res) => {
 
 export const getJudgeScores = async (req, res) => {
   try {
-    const scores = await Score.find({ judgeId: req.user._id })
-      .populate('teamId', 'teamName projectTitle teamId');
+    const settings = await Settings.findOne();
+    const activeRound = getCurrentRound(settings);
+    const scores = await Score.find({ judgeId: req.user._id, ...roundQuery(activeRound) })
+      .populate('teamId', 'teamName projectTitle teamId group rounds');
     res.json(scores.filter(s => s.teamId));
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -134,15 +196,59 @@ export const getJudgeScores = async (req, res) => {
 
 export const getDraftScore = async (req, res) => {
   try {
-    const [draft, settings] = await Promise.all([
-      Score.findOne({ teamId: req.params.teamId, judgeId: req.user._id, isDraft: true }),
-      Settings.findOne()
-    ]);
+    const settings = await Settings.findOne();
+    const activeRound = getCurrentRound(settings);
+    const draft = await Score.findOne({
+      teamId: req.params.teamId,
+      judgeId: req.user._id,
+      isDraft: true,
+      ...roundQuery(activeRound)
+    });
     if (!draft) return res.json(null);
     const criteria = getActiveCriteria(settings);
     const criteriaScores = {};
     for (const c of criteria) criteriaScores[c.key] = getCriterionValue(draft, c.key);
     res.json({ ...draft.toObject(), criteriaScores });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+export const undoScore = async (req, res) => {
+  try {
+    const settings = await Settings.findOne();
+    if (settings?.scoringLocked) return res.status(403).json({ message: 'Scoring is locked' });
+
+    if (req.userRole === 'judge') {
+      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
+      if (!assigned.includes(req.params.teamId)) {
+        return res.status(403).json({ message: 'This team is not assigned to you' });
+      }
+    }
+
+    const activeRound = getCurrentRound(settings);
+    const rFilter = roundQuery(activeRound);
+    const submitted = await Score.findOne({
+      teamId: req.params.teamId,
+      judgeId: req.user._id,
+      isDraft: false,
+      ...rFilter
+    });
+    if (!submitted) {
+      return res.status(404).json({ message: 'No submitted evaluation found for this team' });
+    }
+
+    await Score.deleteMany({
+      teamId: req.params.teamId,
+      judgeId: req.user._id,
+      isDraft: true,
+      ...rFilter
+    });
+
+    submitted.isDraft = true;
+    await submitted.save();
+
+    res.json({ message: 'Evaluation undone. You can now re-evaluate this team.' });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

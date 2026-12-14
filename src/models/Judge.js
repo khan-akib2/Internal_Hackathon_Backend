@@ -7,6 +7,7 @@ const judgeSchema = new mongoose.Schema({
   password: { type: String, required: true },
   role: { type: String, default: 'judge' },
   isActive: { type: Boolean, default: true },
+  assignedTeams: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Team' }],
   createdAt: { type: Date, default: Date.now }
 });
 

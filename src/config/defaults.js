@@ -1,45 +1,65 @@
 export const DEFAULT_SCORING_CRITERIA = [
-  { key: 'problemSolving',          label: 'Problem Solving',          max: 20 },
-  { key: 'technicalImplementation', label: 'Technical Implementation', max: 20 },
-  { key: 'innovation',              label: 'Innovation',               max: 20 },
-  { key: 'uiux',                    label: 'UI / UX Design',           max: 15 },
-  { key: 'presentation',            label: 'Presentation',             max: 10 },
-  { key: 'scalability',             label: 'Scalability',              max: 10 },
-  { key: 'documentation',           label: 'Documentation',            max: 5  }
+  { key: 'marketFit',    label: 'Market Fit',            max: 10 },
+  { key: 'scalability',  label: 'Scalability',           max: 10 },
+  { key: 'presentation', label: 'Presentation',          max: 10 },
+  { key: 'uiux',         label: 'UI (User Interface)', max: 10 }
 ];
 
 export const DEFAULT_AWARD_CATEGORIES = [
   {
     key: 'bestUiux',
-    label: 'Best UI/UX Design',
-    description: 'Outstanding visual design and user experience',
+    label: 'Best UI',
+    description: 'Excellence in User Interface design',
     criterionKey: 'uiux',
     winnerTeamId: null
   },
   {
-    key: 'bestTechnical',
-    label: 'Best Technical Build',
-    description: 'Engineering excellence and code quality',
-    criterionKey: 'technicalImplementation',
+    key: 'bestPresentation',
+    label: 'Best Presentation',
+    description: 'Clarity, storytelling, and pitch delivery',
+    criterionKey: 'presentation',
     winnerTeamId: null
   },
   {
-    key: 'mostInnovative',
-    label: 'Most Innovative',
-    description: 'Creative and novel problem-solving approach',
-    criterionKey: 'innovation',
+    key: 'bestMarketFit',
+    label: 'Best Market Fit',
+    description: 'Strongest real-world problem and market alignment',
+    criterionKey: 'marketFit',
     winnerTeamId: null
   },
   {
-    key: 'bestDocumentation',
-    label: 'Best Documentation',
-    description: 'Comprehensive PRD & TRD quality',
-    criterionKey: 'documentation',
+    key: 'bestScalability',
+    label: 'Best Scalability',
+    description: 'Architecture and growth readiness',
+    criterionKey: 'scalability',
     winnerTeamId: null
   }
 ];
 
-export const LEGACY_CRITERIA_KEYS = new Set(DEFAULT_SCORING_CRITERIA.map((c) => c.key));
+export const DEFAULT_ROUNDS = [
+  {
+    roundNumber: 1,
+    name: 'Round 1',
+    groupNames: ['Group A', 'Group B'],
+    qualifyPerGroup: 3
+  },
+  {
+    roundNumber: 2,
+    name: 'Round 2 (Finals)',
+    groupNames: [],
+    qualifyPerGroup: 0
+  }
+];
+
+export const LEGACY_CRITERIA_KEYS = new Set([
+  'problemSolving',
+  'technicalImplementation',
+  'innovation',
+  'uiux',
+  'presentation',
+  'scalability',
+  'documentation'
+]);
 
 export function getActiveCriteria(settings) {
   if (Array.isArray(settings?.scoringCriteria) && settings.scoringCriteria.length > 0) {
@@ -53,6 +73,19 @@ export function getActiveAwards(settings) {
     return settings.awardCategories;
   }
   return DEFAULT_AWARD_CATEGORIES;
+}
+
+export function getActiveRounds(settings) {
+  if (Array.isArray(settings?.rounds) && settings.rounds.length > 0) {
+    return [...settings.rounds].sort((a, b) => a.roundNumber - b.roundNumber);
+  }
+  return DEFAULT_ROUNDS;
+}
+
+export function getCurrentRound(settings) {
+  const rounds = getActiveRounds(settings);
+  const num = Number(settings?.currentRound || 1);
+  return rounds.some((r) => r.roundNumber === num) ? num : rounds[0].roundNumber;
 }
 
 export function getMaxScore(criteria) {

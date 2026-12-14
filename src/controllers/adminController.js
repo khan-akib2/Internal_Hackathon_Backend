@@ -4,7 +4,8 @@ import Score from '../models/Score.js';
 import Team from '../models/Team.js';
 import Settings from '../models/Settings.js';
 import { calculateWinners } from '../utils/winnerCalc.js';
-import { getActiveCriteria, getActiveAwards, getMaxScore } from '../config/defaults.js';
+import { getActiveCriteria, getActiveAwards, getActiveRounds, getCurrentRound, getMaxScore } from '../config/defaults.js';
+import { roundQuery } from './scoreController.js';
 
 export const createJudge = async (req, res) => {
   try {
@@ -20,8 +21,33 @@ export const createJudge = async (req, res) => {
 
 export const getJudges = async (req, res) => {
   try {
-    const judges = await Judge.find().select('-password').sort({ createdAt: -1 });
+    const judges = await Judge.find()
+      .select('-password')
+      .populate('assignedTeams', 'teamId teamName group rounds')
+      .sort({ createdAt: -1 });
     res.json(judges);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+export const assignJudgeTeams = async (req, res) => {
+  try {
+    const { teamIds } = req.body;
+    if (!Array.isArray(teamIds)) {
+      return res.status(400).json({ message: 'teamIds must be an array' });
+    }
+    const judge = await Judge.findById(req.params.id);
+    if (!judge) return res.status(404).json({ message: 'Judge not found' });
+
+    const validTeams = await Team.find({ _id: { $in: teamIds } }).select('_id');
+    judge.assignedTeams = validTeams.map((t) => t._id);
+    await judge.save();
+
+    const updated = await Judge.findById(judge._id)
+      .select('-password')
+      .populate('assignedTeams', 'teamId teamName group rounds');
+    res.json({ message: `Assigned ${updated.assignedTeams.length} teams to ${updated.name}`, judge: updated });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -50,17 +76,34 @@ export const toggleJudge = async (req, res) => {
 
 export const getResults = async (req, res) => {
   try {
-    const [scores, settings, teams] = await Promise.all([
-      Score.find({ isDraft: false })
-        .populate('teamId', 'teamName projectTitle teamId institute leaderName')
+    const settings = await Settings.findOne();
+    const rounds = getActiveRounds(settings);
+    const currentRound = getCurrentRound(settings);
+    const requestedRound = Number(req.query.round);
+    const selectedRound = rounds.some((r) => r.roundNumber === requestedRound) ? requestedRound : currentRound;
+    const roundConfig = rounds.find((r) => r.roundNumber === selectedRound) || rounds[0];
+
+    const [scores, teams] = await Promise.all([
+      Score.find({ isDraft: false, ...roundQuery(selectedRound) })
+        .populate('teamId', 'teamName projectTitle teamId institute leaderName group rounds')
         .populate('judgeId', 'name email'),
-      Settings.findOne(),
-      Team.find().select('teamName projectTitle teamId institute leaderName')
+      Team.find().select('teamName projectTitle teamId institute leaderName group rounds')
     ]);
     const teamsMap = new Map(teams.map((t) => [t._id.toString(), t]));
     const criteria = getActiveCriteria(settings);
     const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap);
-    res.json({ rankings, specialAwards, awards, criteria, maxScore: getMaxScore(criteria), scores });
+    res.json({
+      rankings,
+      specialAwards,
+      awards,
+      criteria,
+      maxScore: getMaxScore(criteria),
+      scores,
+      rounds,
+      currentRound,
+      selectedRound,
+      roundConfig
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -111,10 +154,14 @@ export const getSettings = async (req, res) => {
     if (!settings) settings = await Settings.create({});
     const criteria = getActiveCriteria(settings);
     const awards = getActiveAwards(settings);
+    const rounds = getActiveRounds(settings);
+    const currentRound = getCurrentRound(settings);
     res.json({
       ...settings.toObject(),
       scoringCriteria: criteria,
       awardCategories: awards,
+      rounds,
+      currentRound,
       maxScore: getMaxScore(criteria)
     });
   } catch (err) {
@@ -202,6 +249,145 @@ export const updateAwardCategories = async (req, res) => {
     await settings.save();
 
     res.json({ awardCategories: settings.awardCategories });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+export const updateRoundSettings = async (req, res) => {
+  try {
+    const { rounds, currentRound } = req.body;
+    if (!Array.isArray(rounds) || rounds.length === 0) {
+      return res.status(400).json({ message: 'At least one round is required' });
+    }
+
+    const cleaned = rounds.map((r, idx) => {
+      const name = String(r?.name || '').trim() || `Round ${idx + 1}`;
+      const rawGroups = Array.isArray(r?.groupNames)
+        ? r.groupNames
+        : String(r?.groupNames || '').split(',');
+      const groupNames = rawGroups.map((g) => String(g).trim()).filter(Boolean);
+      const qualifyPerGroup = Math.max(0, Math.round(Number(r?.qualifyPerGroup || 0)));
+      return {
+        roundNumber: idx + 1,
+        name,
+        groupNames,
+        qualifyPerGroup
+      };
+    });
+
+    const targetRound = Number(currentRound);
+    const validCurrent = cleaned.some((r) => r.roundNumber === targetRound)
+      ? targetRound
+      : cleaned[0].roundNumber;
+
+    let settings = await Settings.findOne();
+    if (!settings) settings = new Settings();
+    settings.rounds = cleaned;
+    settings.currentRound = validCurrent;
+    settings.updatedAt = new Date();
+    await settings.save();
+
+    res.json({ rounds: settings.rounds, currentRound: settings.currentRound });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+export const assignGroups = async (req, res) => {
+  try {
+    const settings = await Settings.findOne();
+    const rounds = getActiveRounds(settings);
+    const roundNumber = Number(req.body?.roundNumber || getCurrentRound(settings));
+    const roundCfg = rounds.find((r) => r.roundNumber === roundNumber);
+    const groupNames = roundCfg?.groupNames || [];
+    if (groupNames.length === 0) {
+      return res.status(400).json({ message: `Round ${roundNumber} has no groups configured` });
+    }
+
+    const teams = await Team.find().sort({ createdAt: 1 });
+    const eligible = teams.filter((t) => {
+      const rList = Array.isArray(t.rounds) && t.rounds.length ? t.rounds : [1];
+      return rList.includes(roundNumber);
+    });
+
+    await Promise.all(
+      eligible.map((team, idx) => {
+        team.group = groupNames[idx % groupNames.length];
+        return team.save();
+      })
+    );
+
+    res.json({ message: `Assigned ${eligible.length} teams across ${groupNames.length} groups`, count: eligible.length });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+export const promoteRoundQualifiers = async (req, res) => {
+  try {
+    const settings = await Settings.findOne();
+    const rounds = getActiveRounds(settings);
+    const fromRound = Number(req.body?.fromRound || getCurrentRound(settings));
+    const toRound = Number(req.body?.toRound || fromRound + 1);
+
+    const fromCfg = rounds.find((r) => r.roundNumber === fromRound);
+    const toCfg = rounds.find((r) => r.roundNumber === toRound);
+    if (!fromCfg || !toCfg) {
+      return res.status(400).json({ message: 'Invalid source or target round' });
+    }
+    const qualifyCount = Number(fromCfg.qualifyPerGroup || 0);
+    if (qualifyCount < 1) {
+      return res.status(400).json({ message: `Set "Qualifiers per group" (>= 1) for ${fromCfg.name} first` });
+    }
+
+    const [scores, teams] = await Promise.all([
+      Score.find({ isDraft: false, ...roundQuery(fromRound) })
+        .populate('teamId', 'teamName projectTitle teamId institute leaderName group rounds'),
+      Team.find()
+    ]);
+    const teamsMap = new Map(teams.map((t) => [t._id.toString(), t]));
+    const { rankings } = calculateWinners(scores, settings, teamsMap);
+
+    const qualifiedIds = new Set();
+    if (fromCfg.groupNames && fromCfg.groupNames.length > 0) {
+      for (const gName of fromCfg.groupNames) {
+        const groupRanked = rankings.filter((r) => r.team?.group === gName);
+        groupRanked.slice(0, qualifyCount).forEach((r) => {
+          if (r.team?._id) qualifiedIds.add(r.team._id.toString());
+        });
+      }
+    } else {
+      rankings.slice(0, qualifyCount).forEach((r) => {
+        if (r.team?._id) qualifiedIds.add(r.team._id.toString());
+      });
+    }
+
+    if (qualifiedIds.size === 0) {
+      return res.status(400).json({ message: 'No scored teams found to promote from this round' });
+    }
+
+    await Promise.all(
+      teams.map((team) => {
+        const existingRounds = Array.isArray(team.rounds) && team.rounds.length ? team.rounds : [1];
+        const nextRounds = existingRounds.filter((r) => r !== toRound);
+        if (qualifiedIds.has(team._id.toString())) nextRounds.push(toRound);
+        team.rounds = Array.from(new Set(nextRounds)).sort((a, b) => a - b);
+        return team.save();
+      })
+    );
+
+    if (settings) {
+      settings.currentRound = toRound;
+      settings.updatedAt = new Date();
+      await settings.save();
+    }
+
+    res.json({
+      message: `Promoted ${qualifiedIds.size} teams to ${toCfg.name} and switched active round to ${toCfg.name}`,
+      promotedCount: qualifiedIds.size,
+      currentRound: toRound
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

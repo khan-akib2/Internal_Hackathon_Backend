@@ -68,7 +68,12 @@ export const registerTeam = async (req, res) => {
 
 export const getTeams = async (req, res) => {
   try {
-    const teams = await Team.find().sort({ createdAt: -1 });
+    const filter = {};
+    if (req.userRole === 'judge') {
+      const assigned = Array.isArray(req.user?.assignedTeams) ? req.user.assignedTeams : [];
+      filter._id = { $in: assigned };
+    }
+    const teams = await Team.find(filter).sort({ createdAt: -1 });
     res.json(teams);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -77,6 +82,12 @@ export const getTeams = async (req, res) => {
 
 export const getTeam = async (req, res) => {
   try {
+    if (req.userRole === 'judge') {
+      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
+      if (!assigned.includes(req.params.id)) {
+        return res.status(403).json({ message: 'Team not assigned to you' });
+      }
+    }
     const team = await Team.findById(req.params.id);
     if (!team) return res.status(404).json({ message: 'Team not found' });
     res.json(team);
@@ -98,7 +109,7 @@ export const updateTeam = async (req, res) => {
   }
 
   try {
-    const { teamName, leaderName, email, members, institute, projectTitle, problemStatement, techStack, prdUrl, trdUrl, pdfUrl } = req.body;
+    const { teamName, leaderName, email, members, institute, projectTitle, problemStatement, techStack, prdUrl, trdUrl, pdfUrl, group, rounds } = req.body;
 
     const team = await Team.findById(req.params.id);
     if (!team) return res.status(404).json({ message: 'Team not found' });
@@ -119,6 +130,13 @@ export const updateTeam = async (req, res) => {
     if (projectTitle !== undefined) team.projectTitle = projectTitle;
     if (problemStatement !== undefined) team.problemStatement = problemStatement;
     if (techStack !== undefined) team.techStack = techStack;
+    if (group !== undefined) team.group = String(group).trim();
+    if (rounds !== undefined) {
+      const parsedRounds = Array.isArray(rounds)
+        ? rounds.map(Number).filter((n) => Number.isFinite(n) && n >= 1)
+        : String(rounds).split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n >= 1);
+      team.rounds = parsedRounds.length ? Array.from(new Set(parsedRounds)) : [1];
+    }
     if (req.files?.prd?.[0]) team.prdUrl = `/uploads/${req.files.prd[0].filename}`;
     else if (prdUrl !== undefined) team.prdUrl = prdUrl;
     if (req.files?.trd?.[0]) team.trdUrl = `/uploads/${req.files.trd[0].filename}`;

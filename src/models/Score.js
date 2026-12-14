@@ -4,6 +4,7 @@ import { LEGACY_CRITERIA_KEYS } from '../config/defaults.js';
 const scoreSchema = new mongoose.Schema({
   teamId: { type: mongoose.Schema.Types.ObjectId, ref: 'Team', required: true },
   judgeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Judge', required: true },
+  round: { type: Number, default: 1, min: 1 },
   problemSolving: { type: Number, min: 0, default: 0 },
   technicalImplementation: { type: Number, min: 0, default: 0 },
   innovation: { type: Number, min: 0, default: 0 },

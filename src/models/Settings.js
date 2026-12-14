@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { DEFAULT_SCORING_CRITERIA, DEFAULT_AWARD_CATEGORIES } from '../config/defaults.js';
+import { DEFAULT_SCORING_CRITERIA, DEFAULT_AWARD_CATEGORIES, DEFAULT_ROUNDS } from '../config/defaults.js';
 
 const criterionSchema = new mongoose.Schema(
   {
@@ -21,6 +21,16 @@ const awardCategorySchema = new mongoose.Schema(
   { _id: false }
 );
 
+const roundConfigSchema = new mongoose.Schema(
+  {
+    roundNumber: { type: Number, required: true, min: 1 },
+    name: { type: String, required: true, trim: true },
+    groupNames: { type: [String], default: [] },
+    qualifyPerGroup: { type: Number, default: 0, min: 0 }
+  },
+  { _id: false }
+);
+
 const settingsSchema = new mongoose.Schema({
   scoringLocked: { type: Boolean, default: false },
   leaderboardPublished: { type: Boolean, default: false },
@@ -28,6 +38,8 @@ const settingsSchema = new mongoose.Schema({
   hackathonName: { type: String, default: 'NexHack2.0 Hackathon 2026' },
   scoringCriteria: { type: [criterionSchema], default: () => DEFAULT_SCORING_CRITERIA },
   awardCategories: { type: [awardCategorySchema], default: () => DEFAULT_AWARD_CATEGORIES },
+  rounds: { type: [roundConfigSchema], default: () => DEFAULT_ROUNDS },
+  currentRound: { type: Number, default: 1, min: 1 },
   updatedAt: { type: Date, default: Date.now }
 });
 
