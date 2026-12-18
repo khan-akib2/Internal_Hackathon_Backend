@@ -11,6 +11,7 @@ import {
   getMaxScore,
   getCriterionValue,
   getJudgeAssignedTeamIds,
+  getTeamRounds,
   LEGACY_CRITERIA_KEYS
 } from '../config/defaults.js';
 
@@ -50,7 +51,7 @@ export const submitScore = async (req, res) => {
       }
     }
 
-    const teamRounds = Array.isArray(team.rounds) && team.rounds.length > 0 ? team.rounds : [1];
+    const teamRounds = getTeamRounds(team);
     if (!teamRounds.includes(activeRound)) {
       return res.status(403).json({ message: `Team is not in Round ${activeRound}` });
     }

@@ -4,7 +4,7 @@ import Score from '../models/Score.js';
 import Team from '../models/Team.js';
 import Settings from '../models/Settings.js';
 import { calculateWinners } from '../utils/winnerCalc.js';
-import { getActiveCriteria, getActiveAwards, getActiveRounds, getCurrentRound, getMaxScore } from '../config/defaults.js';
+import { getActiveCriteria, getActiveAwards, getActiveRounds, getCurrentRound, getMaxScore, getTeamRounds, pruneTeamIdsFromJudges } from '../config/defaults.js';
 import { roundQuery } from './scoreController.js';
 
 export const createJudge = async (req, res) => {
@@ -321,10 +321,7 @@ export const assignGroups = async (req, res) => {
     }
 
     const teams = await Team.find().sort({ createdAt: 1 });
-    const eligible = teams.filter((t) => {
-      const rList = Array.isArray(t.rounds) && t.rounds.length ? t.rounds : [1];
-      return rList.includes(roundNumber);
-    });
+    const eligible = teams.filter((t) => getTeamRounds(t).includes(roundNumber));
 
     await Promise.all(
       eligible.map((team, idx) => {
@@ -382,15 +379,20 @@ export const promoteRoundQualifiers = async (req, res) => {
       return res.status(400).json({ message: 'No scored teams found to promote from this round' });
     }
 
-    await Promise.all(
-      teams.map((team) => {
-        const existingRounds = Array.isArray(team.rounds) && team.rounds.length ? team.rounds : [1];
+    const demotedIds = teams
+      .filter((t) => !qualifiedIds.has(t._id.toString()))
+      .map((t) => t._id.toString());
+
+    await Promise.all([
+      ...teams.map((team) => {
+        const existingRounds = getTeamRounds(team);
         const nextRounds = existingRounds.filter((r) => r !== toRound);
         if (qualifiedIds.has(team._id.toString())) nextRounds.push(toRound);
         team.rounds = Array.from(new Set(nextRounds)).sort((a, b) => a - b);
         return team.save();
-      })
-    );
+      }),
+      pruneTeamIdsFromJudges(Judge, demotedIds, toRound)
+    ]);
 
     if (settings) {
       settings.currentRound = toRound;

@@ -110,3 +110,48 @@ export function getJudgeAssignedTeamIds(judge, roundNumber = 1) {
   }
   return [];
 }
+
+export function getTeamRounds(team) {
+  return Array.isArray(team?.rounds) ? team.rounds : [1];
+}
+
+export async function pruneTeamIdsFromJudges(JudgeModel, teamIds, onlyRound = null) {
+  const removeSet = new Set((teamIds || []).map((id) => id.toString()));
+  if (removeSet.size === 0) return;
+
+  const judges = await JudgeModel.find();
+  await Promise.all(
+    judges.map((judge) => {
+      let changed = false;
+
+      if (!onlyRound || Number(onlyRound) === 1) {
+        const prev = judge.assignedTeams || [];
+        const next = prev.filter((id) => !removeSet.has(id.toString()));
+        if (next.length !== prev.length) {
+          judge.assignedTeams = next;
+          changed = true;
+        }
+      }
+
+      if (judge.roundAssignments && typeof judge.roundAssignments === 'object') {
+        const nextMap = { ...judge.roundAssignments };
+        const keys = onlyRound ? [String(onlyRound)] : Object.keys(nextMap);
+        for (const k of keys) {
+          if (Array.isArray(nextMap[k])) {
+            const nextArr = nextMap[k].filter((id) => !removeSet.has(id.toString()));
+            if (nextArr.length !== nextMap[k].length) {
+              nextMap[k] = nextArr;
+              changed = true;
+            }
+          }
+        }
+        if (changed) {
+          judge.roundAssignments = nextMap;
+          judge.markModified('roundAssignments');
+        }
+      }
+
+      return changed ? judge.save() : Promise.resolve();
+    })
+  );
+}
