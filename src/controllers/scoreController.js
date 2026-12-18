@@ -10,6 +10,7 @@ import {
   getCurrentRound,
   getMaxScore,
   getCriterionValue,
+  getJudgeAssignedTeamIds,
   LEGACY_CRITERIA_KEYS
 } from '../config/defaults.js';
 
@@ -36,13 +37,6 @@ export const submitScore = async (req, res) => {
     const settings = await Settings.findOne();
     if (settings?.scoringLocked) return res.status(403).json({ message: 'Scoring is locked' });
 
-    if (req.userRole === 'judge') {
-      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
-      if (!assigned.includes(req.params.teamId)) {
-        return res.status(403).json({ message: 'This team is not assigned to you' });
-      }
-    }
-
     const activeRound = getCurrentRound(settings);
     const { teamId, criteriaScores: incomingMap, notes, isDraft } = req.body;
 
@@ -50,7 +44,7 @@ export const submitScore = async (req, res) => {
     if (!team) return res.status(404).json({ message: 'Team not found' });
 
     if (req.userRole === 'judge') {
-      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
+      const assigned = getJudgeAssignedTeamIds(req.user, activeRound);
       if (!assigned.includes(team._id.toString())) {
         return res.status(403).json({ message: 'This team is not assigned to you' });
       }
@@ -219,14 +213,14 @@ export const undoScore = async (req, res) => {
     const settings = await Settings.findOne();
     if (settings?.scoringLocked) return res.status(403).json({ message: 'Scoring is locked' });
 
+    const activeRound = getCurrentRound(settings);
+
     if (req.userRole === 'judge') {
-      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
+      const assigned = getJudgeAssignedTeamIds(req.user, activeRound);
       if (!assigned.includes(req.params.teamId)) {
         return res.status(403).json({ message: 'This team is not assigned to you' });
       }
     }
-
-    const activeRound = getCurrentRound(settings);
     const rFilter = roundQuery(activeRound);
     const submitted = await Score.findOne({
       teamId: req.params.teamId,

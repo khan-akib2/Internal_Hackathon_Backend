@@ -98,3 +98,15 @@ export function getCriterionValue(score, key) {
   }
   return Number(score?.[key] || 0);
 }
+
+export function getJudgeAssignedTeamIds(judge, roundNumber = 1) {
+  const key = String(roundNumber);
+  const ra = judge?.roundAssignments;
+  if (ra && Array.isArray(ra[key])) {
+    return ra[key].map((id) => (id?._id || id).toString());
+  }
+  if (Number(roundNumber) === 1) {
+    return (judge?.assignedTeams || []).map((id) => (id?._id || id).toString());
+  }
+  return [];
+}

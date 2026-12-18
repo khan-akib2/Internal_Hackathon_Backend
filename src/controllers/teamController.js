@@ -3,6 +3,8 @@ import Team from '../models/Team.js';
 import Score from '../models/Score.js';
 import Settings from '../models/Settings.js';
 import { runUpload } from '../middleware/upload.js';
+import { roundQuery } from './scoreController.js';
+import { getCurrentRound, getJudgeAssignedTeamIds } from '../config/defaults.js';
 
 export const getRegistrationStatus = async (req, res) => {
   try {
@@ -70,7 +72,9 @@ export const getTeams = async (req, res) => {
   try {
     const filter = {};
     if (req.userRole === 'judge') {
-      const assigned = Array.isArray(req.user?.assignedTeams) ? req.user.assignedTeams : [];
+      const settings = await Settings.findOne();
+      const activeRound = getCurrentRound(settings);
+      const assigned = getJudgeAssignedTeamIds(req.user, activeRound);
       filter._id = { $in: assigned };
     }
     const teams = await Team.find(filter).sort({ createdAt: -1 });
@@ -83,7 +87,9 @@ export const getTeams = async (req, res) => {
 export const getTeam = async (req, res) => {
   try {
     if (req.userRole === 'judge') {
-      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
+      const settings = await Settings.findOne();
+      const activeRound = getCurrentRound(settings);
+      const assigned = getJudgeAssignedTeamIds(req.user, activeRound);
       if (!assigned.includes(req.params.id)) {
         return res.status(403).json({ message: 'Team not assigned to you' });
       }
@@ -161,6 +167,28 @@ export const deleteTeam = async (req, res) => {
       Score.deleteMany({ teamId: req.params.id })
     ]);
     res.json({ message: 'Team deleted' });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+export const clearTeamScores = async (req, res) => {
+  try {
+    const team = await Team.findById(req.params.id).select('_id teamName');
+    if (!team) return res.status(404).json({ message: 'Team not found' });
+
+    const roundNum = Number(req.query.round);
+    const filter = Number.isFinite(roundNum) && roundNum >= 1
+      ? { teamId: req.params.id, ...roundQuery(roundNum) }
+      : { teamId: req.params.id };
+
+    const result = await Score.deleteMany(filter);
+    res.json({
+      message: result.deletedCount
+        ? `Cleared ${result.deletedCount} score(s) for ${team.teamName}`
+        : `No scores found for ${team.teamName}`,
+      deletedCount: result.deletedCount
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

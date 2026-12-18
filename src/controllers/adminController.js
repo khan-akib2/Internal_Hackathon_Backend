@@ -33,21 +33,36 @@ export const getJudges = async (req, res) => {
 
 export const assignJudgeTeams = async (req, res) => {
   try {
-    const { teamIds } = req.body;
+    const { teamIds, roundNumber } = req.body;
     if (!Array.isArray(teamIds)) {
       return res.status(400).json({ message: 'teamIds must be an array' });
     }
-    const judge = await Judge.findById(req.params.id);
+    const [judge, settings] = await Promise.all([
+      Judge.findById(req.params.id),
+      Settings.findOne()
+    ]);
     if (!judge) return res.status(404).json({ message: 'Judge not found' });
 
+    const targetRound = Number(roundNumber) || getCurrentRound(settings);
     const validTeams = await Team.find({ _id: { $in: teamIds } }).select('_id');
-    judge.assignedTeams = validTeams.map((t) => t._id);
+    const validIds = validTeams.map((t) => t._id.toString());
+
+    const nextMap = { ...(judge.roundAssignments || {}) };
+    nextMap[String(targetRound)] = validIds;
+    judge.roundAssignments = nextMap;
+    judge.markModified('roundAssignments');
+    if (targetRound === 1) {
+      judge.assignedTeams = validTeams.map((t) => t._id);
+    }
     await judge.save();
 
     const updated = await Judge.findById(judge._id)
       .select('-password')
       .populate('assignedTeams', 'teamId teamName group rounds');
-    res.json({ message: `Assigned ${updated.assignedTeams.length} teams to ${updated.name}`, judge: updated });
+    res.json({
+      message: `Assigned ${validIds.length} teams to ${updated.name} for Round ${targetRound}`,
+      judge: updated
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
