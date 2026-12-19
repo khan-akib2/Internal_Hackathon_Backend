@@ -391,10 +391,7 @@ export const promoteRoundQualifiers = async (req, res) => {
     if (!fromCfg || !toCfg) {
       return res.status(400).json({ message: 'Invalid source or target round' });
     }
-    const qualifyCount = Number(fromCfg.qualifyPerGroup || 0);
-    if (qualifyCount < 1) {
-      return res.status(400).json({ message: `Set "Qualifiers per group" (>= 1) for ${fromCfg.name} first` });
-    }
+    const qualifyCount = 6;
 
     const [scores, teams] = await Promise.all([
       Score.find({ isDraft: false, ...roundQuery(fromRound) })
@@ -404,19 +401,12 @@ export const promoteRoundQualifiers = async (req, res) => {
     const teamsMap = new Map(teams.map((t) => [t._id.toString(), t]));
     const { rankings } = calculateWinners(scores, settings, teamsMap);
 
-    const qualifiedIds = new Set();
-    if (fromCfg.groupNames && fromCfg.groupNames.length > 0) {
-      for (const gName of fromCfg.groupNames) {
-        const groupRanked = rankings.filter((r) => r.team?.group === gName);
-        groupRanked.slice(0, qualifyCount).forEach((r) => {
-          if (r.team?._id) qualifiedIds.add(r.team._id.toString());
-        });
-      }
-    } else {
-      rankings.slice(0, qualifyCount).forEach((r) => {
-        if (r.team?._id) qualifiedIds.add(r.team._id.toString());
-      });
-    }
+    // Qualification follows the overall leaderboard, regardless of group.
+    const qualifiedIds = new Set(
+      rankings.slice(0, qualifyCount)
+        .map((r) => r.team?._id?.toString())
+        .filter(Boolean)
+    );
 
     if (qualifiedIds.size === 0) {
       return res.status(400).json({ message: 'No scored teams found to promote from this round' });

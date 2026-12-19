@@ -41,7 +41,7 @@ export const DEFAULT_ROUNDS = [
     roundNumber: 1,
     name: 'Round 1',
     groupNames: ['Group A', 'Group B'],
-    qualifyPerGroup: 3
+    qualifyPerGroup: 6
   },
   {
     roundNumber: 2,
