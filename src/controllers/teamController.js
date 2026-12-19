@@ -1,8 +1,11 @@
 import multer from 'multer';
 import Team from '../models/Team.js';
 import Score from '../models/Score.js';
+import Judge from '../models/Judge.js';
 import Settings from '../models/Settings.js';
 import { runUpload } from '../middleware/upload.js';
+import { roundQuery } from './scoreController.js';
+import { getCurrentRound, getJudgeAssignedTeamIds, getTeamRounds, pruneTeamIdsFromJudges } from '../config/defaults.js';
 
 export const getRegistrationStatus = async (req, res) => {
   try {
@@ -69,12 +72,18 @@ export const registerTeam = async (req, res) => {
 export const getTeams = async (req, res) => {
   try {
     const filter = {};
+    let activeRound = null;
     if (req.userRole === 'judge') {
-      const assigned = Array.isArray(req.user?.assignedTeams) ? req.user.assignedTeams : [];
+      const settings = await Settings.findOne();
+      activeRound = getCurrentRound(settings);
+      const assigned = getJudgeAssignedTeamIds(req.user, activeRound);
       filter._id = { $in: assigned };
     }
     const teams = await Team.find(filter).sort({ createdAt: -1 });
-    res.json(teams);
+    const result = activeRound
+      ? teams.filter((t) => getTeamRounds(t).includes(activeRound))
+      : teams;
+    res.json(result);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -83,7 +92,9 @@ export const getTeams = async (req, res) => {
 export const getTeam = async (req, res) => {
   try {
     if (req.userRole === 'judge') {
-      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
+      const settings = await Settings.findOne();
+      const activeRound = getCurrentRound(settings);
+      const assigned = getJudgeAssignedTeamIds(req.user, activeRound);
       if (!assigned.includes(req.params.id)) {
         return res.status(403).json({ message: 'Team not assigned to you' });
       }
@@ -131,11 +142,14 @@ export const updateTeam = async (req, res) => {
     if (problemStatement !== undefined) team.problemStatement = problemStatement;
     if (techStack !== undefined) team.techStack = techStack;
     if (group !== undefined) team.group = String(group).trim();
+    let removedRounds = [];
     if (rounds !== undefined) {
+      const prevRounds = getTeamRounds(team);
       const parsedRounds = Array.isArray(rounds)
         ? rounds.map(Number).filter((n) => Number.isFinite(n) && n >= 1)
         : String(rounds).split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n >= 1);
-      team.rounds = parsedRounds.length ? Array.from(new Set(parsedRounds)) : [1];
+      team.rounds = Array.from(new Set(parsedRounds));
+      removedRounds = prevRounds.filter((r) => !team.rounds.includes(r));
     }
     if (req.files?.prd?.[0]) team.prdUrl = `/uploads/${req.files.prd[0].filename}`;
     else if (prdUrl !== undefined) team.prdUrl = prdUrl;
@@ -148,6 +162,9 @@ export const updateTeam = async (req, res) => {
     }
 
     await team.save();
+    for (const r of removedRounds) {
+      await pruneTeamIdsFromJudges(Judge, [team._id.toString()], r);
+    }
     res.json(team);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -158,9 +175,41 @@ export const deleteTeam = async (req, res) => {
   try {
     await Promise.all([
       Team.findByIdAndDelete(req.params.id),
-      Score.deleteMany({ teamId: req.params.id })
+      Score.deleteMany({ teamId: req.params.id }),
+      pruneTeamIdsFromJudges(Judge, [req.params.id])
     ]);
     res.json({ message: 'Team deleted' });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+export const clearTeamScores = async (req, res) => {
+  try {
+    const team = await Team.findById(req.params.id);
+    if (!team) return res.status(404).json({ message: 'Team not found' });
+
+    const roundNum = Number(req.query.round);
+    const filter = Number.isFinite(roundNum) && roundNum >= 1
+      ? { teamId: req.params.id, ...roundQuery(roundNum) }
+      : { teamId: req.params.id };
+
+    const [result] = await Promise.all([
+      Score.deleteMany(filter),
+      (() => {
+        team.rounds = [];
+        return team.save();
+      })(),
+      pruneTeamIdsFromJudges(Judge, [req.params.id])
+    ]);
+
+    res.json({
+      message: result.deletedCount
+        ? `Cleared ${result.deletedCount} score(s) and removed ${team.teamName} from all rounds`
+        : `Removed ${team.teamName} from all rounds`,
+      deletedCount: result.deletedCount,
+      team
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -174,7 +223,8 @@ export const bulkDeleteTeams = async (req, res) => {
     }
     const [teamRes] = await Promise.all([
       Team.deleteMany({ _id: { $in: ids } }),
-      Score.deleteMany({ teamId: { $in: ids } })
+      Score.deleteMany({ teamId: { $in: ids } }),
+      pruneTeamIdsFromJudges(Judge, ids)
     ]);
     res.json({ message: `${teamRes.deletedCount} team(s) deleted`, deletedCount: teamRes.deletedCount });
   } catch (err) {

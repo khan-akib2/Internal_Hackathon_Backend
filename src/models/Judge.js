@@ -8,6 +8,7 @@ const judgeSchema = new mongoose.Schema({
   role: { type: String, default: 'judge' },
   isActive: { type: Boolean, default: true },
   assignedTeams: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Team' }],
+  roundAssignments: { type: mongoose.Schema.Types.Mixed, default: {} },
   createdAt: { type: Date, default: Date.now }
 });
 

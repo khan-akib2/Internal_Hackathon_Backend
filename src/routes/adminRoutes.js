@@ -2,7 +2,7 @@ import express from 'express';
 import {
   createJudge, getJudges, deleteJudge, toggleJudge, assignJudgeTeams,
   getResults, lockScoring, toggleLeaderboardPublish, toggleRegistration,
-  getSettings, updateScoringCriteria, updateAwardCategories, updateRoundSettings, assignGroups, promoteRoundQualifiers, getAnalytics, setupAdmin
+  getSettings, updateScoringCriteria, updateAwardCategories, resolveAwardWinner, updateRoundSettings, assignGroups, promoteRoundQualifiers, getAnalytics, setupAdmin
 } from '../controllers/adminController.js';
 import { protect, adminOnly } from '../middleware/auth.js';
 
@@ -12,6 +12,7 @@ router.post('/setup', setupAdmin);
 router.get('/settings', protect, adminOnly, getSettings);
 router.put('/settings/scoring', protect, adminOnly, updateScoringCriteria);
 router.put('/settings/awards', protect, adminOnly, updateAwardCategories);
+router.post('/awards/resolve', protect, adminOnly, resolveAwardWinner);
 router.put('/settings/rounds', protect, adminOnly, updateRoundSettings);
 router.post('/assign-groups', protect, adminOnly, assignGroups);
 router.post('/promote-round', protect, adminOnly, promoteRoundQualifiers);

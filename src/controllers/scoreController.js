@@ -10,6 +10,8 @@ import {
   getCurrentRound,
   getMaxScore,
   getCriterionValue,
+  getJudgeAssignedTeamIds,
+  getTeamRounds,
   LEGACY_CRITERIA_KEYS
 } from '../config/defaults.js';
 
@@ -36,13 +38,6 @@ export const submitScore = async (req, res) => {
     const settings = await Settings.findOne();
     if (settings?.scoringLocked) return res.status(403).json({ message: 'Scoring is locked' });
 
-    if (req.userRole === 'judge') {
-      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
-      if (!assigned.includes(req.params.teamId)) {
-        return res.status(403).json({ message: 'This team is not assigned to you' });
-      }
-    }
-
     const activeRound = getCurrentRound(settings);
     const { teamId, criteriaScores: incomingMap, notes, isDraft } = req.body;
 
@@ -50,13 +45,13 @@ export const submitScore = async (req, res) => {
     if (!team) return res.status(404).json({ message: 'Team not found' });
 
     if (req.userRole === 'judge') {
-      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
+      const assigned = getJudgeAssignedTeamIds(req.user, activeRound);
       if (!assigned.includes(team._id.toString())) {
         return res.status(403).json({ message: 'This team is not assigned to you' });
       }
     }
 
-    const teamRounds = Array.isArray(team.rounds) && team.rounds.length > 0 ? team.rounds : [1];
+    const teamRounds = getTeamRounds(team);
     if (!teamRounds.includes(activeRound)) {
       return res.status(403).json({ message: `Team is not in Round ${activeRound}` });
     }
@@ -158,14 +153,15 @@ export const getLeaderboard = async (req, res) => {
       });
     }
 
-    const [scores, teams] = await Promise.all([
-      Score.find({ isDraft: false, ...roundQuery(selectedRound) })
+    const [allFinalizedScores, teams] = await Promise.all([
+      Score.find({ isDraft: false })
         .populate('teamId', 'teamName projectTitle teamId institute group rounds'),
       Team.find().select('teamName projectTitle teamId institute group rounds')
     ]);
+    const scores = allFinalizedScores.filter((s) => Number(s.round || 1) === selectedRound);
     const teamsMap = new Map(teams.map((t) => [t._id.toString(), t]));
     const criteria = getActiveCriteria(settings);
-    const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap);
+    const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap, allFinalizedScores);
     res.json({
       published,
       preview: !published && privileged,
@@ -221,14 +217,14 @@ export const undoScore = async (req, res) => {
     const settings = await Settings.findOne();
     if (settings?.scoringLocked) return res.status(403).json({ message: 'Scoring is locked' });
 
+    const activeRound = getCurrentRound(settings);
+
     if (req.userRole === 'judge') {
-      const assigned = (req.user?.assignedTeams || []).map((id) => id.toString());
+      const assigned = getJudgeAssignedTeamIds(req.user, activeRound);
       if (!assigned.includes(req.params.teamId)) {
         return res.status(403).json({ message: 'This team is not assigned to you' });
       }
     }
-
-    const activeRound = getCurrentRound(settings);
     const rFilter = roundQuery(activeRound);
     const submitted = await Score.findOne({
       teamId: req.params.teamId,

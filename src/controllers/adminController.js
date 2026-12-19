@@ -4,7 +4,7 @@ import Score from '../models/Score.js';
 import Team from '../models/Team.js';
 import Settings from '../models/Settings.js';
 import { calculateWinners } from '../utils/winnerCalc.js';
-import { getActiveCriteria, getActiveAwards, getActiveRounds, getCurrentRound, getMaxScore } from '../config/defaults.js';
+import { getActiveCriteria, getActiveAwards, getActiveRounds, getCurrentRound, getMaxScore, getTeamRounds, pruneTeamIdsFromJudges } from '../config/defaults.js';
 import { roundQuery } from './scoreController.js';
 
 export const createJudge = async (req, res) => {
@@ -33,21 +33,36 @@ export const getJudges = async (req, res) => {
 
 export const assignJudgeTeams = async (req, res) => {
   try {
-    const { teamIds } = req.body;
+    const { teamIds, roundNumber } = req.body;
     if (!Array.isArray(teamIds)) {
       return res.status(400).json({ message: 'teamIds must be an array' });
     }
-    const judge = await Judge.findById(req.params.id);
+    const [judge, settings] = await Promise.all([
+      Judge.findById(req.params.id),
+      Settings.findOne()
+    ]);
     if (!judge) return res.status(404).json({ message: 'Judge not found' });
 
+    const targetRound = Number(roundNumber) || getCurrentRound(settings);
     const validTeams = await Team.find({ _id: { $in: teamIds } }).select('_id');
-    judge.assignedTeams = validTeams.map((t) => t._id);
+    const validIds = validTeams.map((t) => t._id.toString());
+
+    const nextMap = { ...(judge.roundAssignments || {}) };
+    nextMap[String(targetRound)] = validIds;
+    judge.roundAssignments = nextMap;
+    judge.markModified('roundAssignments');
+    if (targetRound === 1) {
+      judge.assignedTeams = validTeams.map((t) => t._id);
+    }
     await judge.save();
 
     const updated = await Judge.findById(judge._id)
       .select('-password')
       .populate('assignedTeams', 'teamId teamName group rounds');
-    res.json({ message: `Assigned ${updated.assignedTeams.length} teams to ${updated.name}`, judge: updated });
+    res.json({
+      message: `Assigned ${validIds.length} teams to ${updated.name} for Round ${targetRound}`,
+      judge: updated
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -83,15 +98,16 @@ export const getResults = async (req, res) => {
     const selectedRound = rounds.some((r) => r.roundNumber === requestedRound) ? requestedRound : currentRound;
     const roundConfig = rounds.find((r) => r.roundNumber === selectedRound) || rounds[0];
 
-    const [scores, teams] = await Promise.all([
-      Score.find({ isDraft: false, ...roundQuery(selectedRound) })
+    const [allFinalizedScores, teams] = await Promise.all([
+      Score.find({ isDraft: false })
         .populate('teamId', 'teamName projectTitle teamId institute leaderName group rounds')
         .populate('judgeId', 'name email'),
       Team.find().select('teamName projectTitle teamId institute leaderName group rounds')
     ]);
+    const scores = allFinalizedScores.filter((s) => Number(s.round || 1) === selectedRound);
     const teamsMap = new Map(teams.map((t) => [t._id.toString(), t]));
     const criteria = getActiveCriteria(settings);
-    const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap);
+    const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap, allFinalizedScores);
     res.json({
       rankings,
       specialAwards,
@@ -254,6 +270,48 @@ export const updateAwardCategories = async (req, res) => {
   }
 };
 
+export const resolveAwardWinner = async (req, res) => {
+  try {
+    const { awardKey, winnerTeamId } = req.body || {};
+    const key = String(awardKey || '').trim();
+    if (!key) {
+      return res.status(400).json({ message: 'Award category key is required' });
+    }
+
+    let settings = await Settings.findOne();
+    if (!settings) settings = new Settings();
+
+    const currentCategories = getActiveAwards(settings).map((a) =>
+      typeof a.toObject === 'function' ? a.toObject() : { ...a }
+    );
+    const idx = currentCategories.findIndex((a) => a.key === key);
+    if (idx === -1) {
+      return res.status(404).json({ message: 'Award category not found' });
+    }
+
+    if (winnerTeamId) {
+      const team = await Team.findById(winnerTeamId).select('_id teamName');
+      if (!team) {
+        return res.status(404).json({ message: 'Selected team not found' });
+      }
+      currentCategories[idx].winnerTeamId = team._id;
+    } else {
+      currentCategories[idx].winnerTeamId = null;
+    }
+
+    settings.awardCategories = currentCategories;
+    settings.updatedAt = new Date();
+    await settings.save();
+
+    res.json({
+      message: winnerTeamId ? 'Award tie resolved' : 'Award resolution cleared',
+      awardCategories: settings.awardCategories
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 export const updateRoundSettings = async (req, res) => {
   try {
     const { rounds, currentRound } = req.body;
@@ -306,10 +364,7 @@ export const assignGroups = async (req, res) => {
     }
 
     const teams = await Team.find().sort({ createdAt: 1 });
-    const eligible = teams.filter((t) => {
-      const rList = Array.isArray(t.rounds) && t.rounds.length ? t.rounds : [1];
-      return rList.includes(roundNumber);
-    });
+    const eligible = teams.filter((t) => getTeamRounds(t).includes(roundNumber));
 
     await Promise.all(
       eligible.map((team, idx) => {
@@ -367,15 +422,20 @@ export const promoteRoundQualifiers = async (req, res) => {
       return res.status(400).json({ message: 'No scored teams found to promote from this round' });
     }
 
-    await Promise.all(
-      teams.map((team) => {
-        const existingRounds = Array.isArray(team.rounds) && team.rounds.length ? team.rounds : [1];
+    const demotedIds = teams
+      .filter((t) => !qualifiedIds.has(t._id.toString()))
+      .map((t) => t._id.toString());
+
+    await Promise.all([
+      ...teams.map((team) => {
+        const existingRounds = getTeamRounds(team);
         const nextRounds = existingRounds.filter((r) => r !== toRound);
         if (qualifiedIds.has(team._id.toString())) nextRounds.push(toRound);
         team.rounds = Array.from(new Set(nextRounds)).sort((a, b) => a - b);
         return team.save();
-      })
-    );
+      }),
+      pruneTeamIdsFromJudges(Judge, demotedIds, toRound)
+    ]);
 
     if (settings) {
       settings.currentRound = toRound;
