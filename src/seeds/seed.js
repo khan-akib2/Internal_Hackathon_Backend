@@ -16,11 +16,11 @@ async function seed() {
   const existingAdmin = await Admin.findOne({ email: adminEmail });
   if (existingAdmin) {
     existingAdmin.name = 'Shams Ali';
-    existingAdmin.password = 'shams@123';
+    existingAdmin.password = 'ubaid231006';
     await existingAdmin.save();
     console.log('Admin updated:', adminEmail);
   } else {
-    await Admin.create({ name: 'Shams Ali', email: adminEmail, password: 'shams@123' });
+    await Admin.create({ name: 'Shams Ali', email: adminEmail, password: 'ubaid231006' });
     console.log('Admin created:', adminEmail);
   }
 
