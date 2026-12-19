@@ -141,7 +141,9 @@ export const getLeaderboard = async (req, res) => {
     const selectedRound = rounds.some((r) => r.roundNumber === requestedRound) ? requestedRound : currentRound;
     const roundConfig = rounds.find((r) => r.roundNumber === selectedRound) || rounds[0];
 
-    if (!published && !privileged) {
+    // Keep team results private to admins and judges. Publishing controls the
+    // public announcement state, but must not expose scores on the audience page.
+    if (!privileged) {
       return res.json({
         published: false,
         preview: false,
