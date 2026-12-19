@@ -98,15 +98,16 @@ export const getResults = async (req, res) => {
     const selectedRound = rounds.some((r) => r.roundNumber === requestedRound) ? requestedRound : currentRound;
     const roundConfig = rounds.find((r) => r.roundNumber === selectedRound) || rounds[0];
 
-    const [scores, teams] = await Promise.all([
-      Score.find({ isDraft: false, ...roundQuery(selectedRound) })
+    const [allFinalizedScores, teams] = await Promise.all([
+      Score.find({ isDraft: false })
         .populate('teamId', 'teamName projectTitle teamId institute leaderName group rounds')
         .populate('judgeId', 'name email'),
       Team.find().select('teamName projectTitle teamId institute leaderName group rounds')
     ]);
+    const scores = allFinalizedScores.filter((s) => Number(s.round || 1) === selectedRound);
     const teamsMap = new Map(teams.map((t) => [t._id.toString(), t]));
     const criteria = getActiveCriteria(settings);
-    const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap);
+    const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap, allFinalizedScores);
     res.json({
       rankings,
       specialAwards,
@@ -264,6 +265,48 @@ export const updateAwardCategories = async (req, res) => {
     await settings.save();
 
     res.json({ awardCategories: settings.awardCategories });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+export const resolveAwardWinner = async (req, res) => {
+  try {
+    const { awardKey, winnerTeamId } = req.body || {};
+    const key = String(awardKey || '').trim();
+    if (!key) {
+      return res.status(400).json({ message: 'Award category key is required' });
+    }
+
+    let settings = await Settings.findOne();
+    if (!settings) settings = new Settings();
+
+    const currentCategories = getActiveAwards(settings).map((a) =>
+      typeof a.toObject === 'function' ? a.toObject() : { ...a }
+    );
+    const idx = currentCategories.findIndex((a) => a.key === key);
+    if (idx === -1) {
+      return res.status(404).json({ message: 'Award category not found' });
+    }
+
+    if (winnerTeamId) {
+      const team = await Team.findById(winnerTeamId).select('_id teamName');
+      if (!team) {
+        return res.status(404).json({ message: 'Selected team not found' });
+      }
+      currentCategories[idx].winnerTeamId = team._id;
+    } else {
+      currentCategories[idx].winnerTeamId = null;
+    }
+
+    settings.awardCategories = currentCategories;
+    settings.updatedAt = new Date();
+    await settings.save();
+
+    res.json({
+      message: winnerTeamId ? 'Award tie resolved' : 'Award resolution cleared',
+      awardCategories: settings.awardCategories
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

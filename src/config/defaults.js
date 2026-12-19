@@ -99,6 +99,36 @@ export function getCriterionValue(score, key) {
   return Number(score?.[key] || 0);
 }
 
+/**
+ * Extracts a numeric criterion score only when explicitly present and valid (>= 0).
+ * Returns null for missing, NaN, non-finite, or negative values so incomplete
+ * score sheets do not skew special award averages.
+ */
+export function getValidCriterionValue(score, key) {
+  if (!score || !key) return null;
+  const hasCriteriaMap =
+    score.criteriaScores &&
+    typeof score.criteriaScores === 'object' &&
+    Object.keys(score.criteriaScores).length > 0;
+
+  let raw;
+  if (hasCriteriaMap) {
+    if (!Object.prototype.hasOwnProperty.call(score.criteriaScores, key)) {
+      return null;
+    }
+    raw = score.criteriaScores[key];
+  } else if (LEGACY_CRITERIA_KEYS.has(key) && score[key] !== undefined && score[key] !== null) {
+    raw = score[key];
+  } else {
+    return null;
+  }
+
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return null;
+  return num;
+}
+
 export function getJudgeAssignedTeamIds(judge, roundNumber = 1) {
   const key = String(roundNumber);
   const ra = judge?.roundAssignments;

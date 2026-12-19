@@ -151,14 +151,15 @@ export const getLeaderboard = async (req, res) => {
       });
     }
 
-    const [scores, teams] = await Promise.all([
-      Score.find({ isDraft: false, ...roundQuery(selectedRound) })
+    const [allFinalizedScores, teams] = await Promise.all([
+      Score.find({ isDraft: false })
         .populate('teamId', 'teamName projectTitle teamId institute group rounds'),
       Team.find().select('teamName projectTitle teamId institute group rounds')
     ]);
+    const scores = allFinalizedScores.filter((s) => Number(s.round || 1) === selectedRound);
     const teamsMap = new Map(teams.map((t) => [t._id.toString(), t]));
     const criteria = getActiveCriteria(settings);
-    const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap);
+    const { rankings, specialAwards, awards } = calculateWinners(scores, settings, teamsMap, allFinalizedScores);
     res.json({
       published,
       preview: !published && privileged,
