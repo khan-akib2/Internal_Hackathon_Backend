@@ -16,6 +16,7 @@ export const protect = async (req, res, next) => {
     } else {
       req.user = await Judge.findById(decoded.id).select('-password');
     }
+    if (!req.user) return res.status(401).json({ message: 'Not authorized' });
     req.userRole = decoded.role;
     next();
   } catch {

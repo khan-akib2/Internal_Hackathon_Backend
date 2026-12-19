@@ -21,14 +21,15 @@ const scoreSchema = new mongoose.Schema({
 
 scoreSchema.pre('save', function () {
   if (this.criteriaScores && Object.keys(this.criteriaScores).length > 0) {
-    this.totalScore = Object.values(this.criteriaScores).reduce((sum, v) => sum + Number(v || 0), 0);
+    const sum = Object.values(this.criteriaScores).reduce((acc, v) => acc + Number(v || 0), 0);
+    this.totalScore = Math.round(sum * 100) / 100;
     return;
   }
   let sum = 0;
   for (const key of LEGACY_CRITERIA_KEYS) {
     sum += Number(this[key] || 0);
   }
-  this.totalScore = sum;
+  this.totalScore = Math.round(sum * 100) / 100;
 });
 
 export default mongoose.model('Score', scoreSchema);

@@ -391,7 +391,7 @@ export const promoteRoundQualifiers = async (req, res) => {
     if (!fromCfg || !toCfg) {
       return res.status(400).json({ message: 'Invalid source or target round' });
     }
-    const qualifyCount = 6;
+    const qualifyCount = Math.max(1, Number(fromCfg.qualifyPerGroup || 6));
 
     const [scores, teams] = await Promise.all([
       Score.find({ isDraft: false, ...roundQuery(fromRound) })

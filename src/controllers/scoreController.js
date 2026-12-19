@@ -67,7 +67,7 @@ export const submitScore = async (req, res) => {
 
     for (const c of criteria) {
       const raw = incomingMap?.[c.key] ?? req.body?.[c.key] ?? 0;
-      const val = Number(raw);
+      const val = Math.round(Number(raw) * 100) / 100;
       if (!Number.isFinite(val) || val < 0 || val > c.max) {
         return res.status(400).json({ message: `Score for ${c.label} must be between 0 and ${c.max}` });
       }
@@ -75,6 +75,7 @@ export const submitScore = async (req, res) => {
       if (LEGACY_CRITERIA_KEYS.has(c.key)) legacyFields[c.key] = val;
       totalScore += val;
     }
+    totalScore = Math.round(totalScore * 100) / 100;
 
     let score;
     const draft = await Score.findOne({ teamId, judgeId: req.user._id, isDraft: true, ...rFilter });
@@ -92,6 +93,7 @@ export const submitScore = async (req, res) => {
 
     if (draft) {
       Object.assign(draft, scoreData);
+      draft.markModified('criteriaScores');
       score = await draft.save();
     } else {
       score = await Score.create(scoreData);
